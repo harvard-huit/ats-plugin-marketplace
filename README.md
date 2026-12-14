@@ -18,6 +18,7 @@ plugin has moved, install it from here.
 | `huit-apigee` | Pull, push, and inspect Apigee X proxy bundles on the HUIT gateway without clobbering edits or the wrong org | `/huit-apigee:pull`, `/huit-apigee:push`, `/huit-apigee:status` |
 | `huit-maestro` | Ask Claude about the Maestro scheduler (job status, why a job is waiting or failed, run history, PagerDuty linkage) with a HarvardKey login and no token | `/huit-maestro:maestro-setup`, then `/mcp` |
 | `huit-servicenow-dev` | Ask Claude about ServiceNow records (incidents, changes, requests, CMDB, people, knowledge) as yourself, read-only, **dev tier** against `harvardtest`; VPN required, no token | `/huit-servicenow-dev:servicenow-setup`, then `/mcp` |
+| `reviewers` | Code review from several perspectives at once (correctness, security, tests), each finding verified before it is reported; terminal, JSON, or one GitHub review | `/reviewers:review [PR or branch] [perspectives]` |
 
 ## Install
 
@@ -32,6 +33,7 @@ Inside Claude Code:
 /plugin install huit-apigee@ats-plugin-marketplace
 /plugin install huit-maestro@ats-plugin-marketplace
 /plugin install huit-servicenow-dev@ats-plugin-marketplace
+/plugin install reviewers@ats-plugin-marketplace
 ```
 
 Install whichever you need. You approve every command a skill proposes.
@@ -328,10 +330,46 @@ server, not through Anthropic. Per-user ServiceNow tokens are stored encrypted
 server-side; the hosted deployment runs read-only and ServiceNow ACLs apply
 on top.
 
+## reviewers
+
+A code review from several points of view at once, each run by its own
+read-only agent with its own rubric, then merged into one report ordered by
+severity. Nothing is changed, posted, or run unless you ask.
+
+```
+/reviewers:review                      current branch against the default branch, all perspectives
+/reviewers:review 15                   pull request 15
+/reviewers:review staged security      only the staged changes, only the security perspective
+/reviewers:review 15 --post            one GitHub review on PR 15, inline comments, never a verdict
+/reviewers:review --json               the merged findings as JSON, for scripts
+```
+
+| Perspective | Asks |
+|---|---|
+| `correctness` | Does the changed code do what it claims for every input it will see? Wrong results, unhandled cases, bad error paths, ordering, contract drift. |
+| `security` | Does it let someone do or see what they should not? Secrets in the diff, untrusted input reaching a shell or query, checks removed or widened, trust mistakes in automation. |
+| `tests` | What in the diff proves the changed behavior works? Changed behavior with no test, tests that cannot fail, tests weakened to pass. |
+
+Every finding names the concrete input or state that produces the wrong
+outcome; a worry with no scenario is not reported. Each finding is then
+checked by a separate verifier agent that tries to knock it down, and only
+survivors are shown. Severities are `blocking` (wrong or unsafe as
+written), `should-fix` (real, but the common case works), and `question`
+(something only the author can settle). Style, formatting, and anything a
+linter would catch are never findings.
+
+The rubrics are plain Markdown files in the plugin
+(`references/perspectives/`), so a perspective can be tightened without
+touching the skill, and the same files are meant to drive a git pre-push
+hook and a pull-request workflow later. You can also ask one perspective
+directly, as `@reviewers:security`, with a diff command or a PR number.
+
+Requirements: `git`; `gh` logged in for PR targets and `--post`.
+
 ## Layout
 
 ```
-.claude-plugin/marketplace.json          the marketplace (six plugins)
+.claude-plugin/marketplace.json          the marketplace (seven plugins)
 plugins/huit-github/
   .claude-plugin/plugin.json             manifest
   .mcp.json                              github (hosted, headersHelper) + github-huit (wrapper)
@@ -369,6 +407,13 @@ plugins/huit-servicenow-dev/
   .claude-plugin/plugin.json             manifest
   .mcp.json                              service-now (hosted dev snow-mcp, OAuth with dynamic client registration)
   skills/servicenow-setup/SKILL.md       VPN check, /mcp walkthrough, troubleshooting
+plugins/reviewers/
+  .claude-plugin/plugin.json             manifest
+  references/findings-format.md          the finding schema, severities, merge rules, renderings (shared)
+  references/perspectives/*.md           one rubric per perspective: correctness, security, tests
+  agents/correctness.md, security.md, tests.md   one read-only agent per rubric
+  agents/verify.md                       tries to knock down each finding before it is reported
+  skills/review/SKILL.md                 diff once, fan out, merge, verify, render
 ```
 
 Validate before committing:
@@ -387,6 +432,8 @@ claude plugin validate plugins/huit-maestro
 claude plugin validate plugins/huit-maestro/skills
 claude plugin validate plugins/huit-servicenow-dev
 claude plugin validate plugins/huit-servicenow-dev/skills
+claude plugin validate plugins/reviewers
+claude plugin validate plugins/reviewers/skills
 ```
 
 Bump the plugin's `version` on every change you publish; that field is what

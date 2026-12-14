@@ -6,7 +6,7 @@ that supports all of ATS). Repo: `harvard-huit/ats-plugin-marketplace`
 (github.com, **public** by decision on 2026-09-25, see the visibility item
 under open questions). Marketplace name: `ats-plugin-marketplace`. It sits
 one level below the HUIT-wide `harvard-huit/huit-plugin-marketplace`; see
-"Relationship to huit-plugin-marketplace" below. It holds six plugins: `huit-github`, which gives
+"Relationship to huit-plugin-marketplace" below. It holds seven plugins: `huit-github`, which gives
 people a working GitHub integration **without creating or storing a Personal
 Access Token**, `huit-aws`, which logs people into HUIT AWS accounts via
 HarvardKey (see "huit-aws plugin" below), `quiz`, multiple-choice
@@ -16,7 +16,9 @@ bundles (see "huit-apigee plugin" below), `huit-maestro`, the Maestro
 Utility MCP server over OAuth (see "huit-maestro plugin" below), and
 `huit-servicenow-dev`, the dev tier of HUIT's hosted ServiceNow MCP server,
 temporary until prod lands in the org marketplace (see "huit-servicenow-dev
-plugin" below). Onboarding is two slash commands per plugin.
+plugin" below), and `reviewers`, code review from several perspectives at
+once, each a rubric file plus a read-only agent (see "reviewers plugin"
+below). Onboarding is two slash commands per plugin.
 
 Status (2026-09-19): restructured to `plugins/<name>/`, both plugins validate
 and install locally. The GHES path is verified end to end. Nothing is committed
@@ -79,7 +81,13 @@ on JaZahn's machine by 2026-10-31; no PR or release yet.
 
 Status (2026-11-19): `quiz` 0.2.0 records missed questions locally and
 retakes them (issue #14); new `review` skill. See "quiz plugin" below.
-Uncommitted on `dev`.
+Committed as a299081, merged to `main` via PR #15 and released as v1.1.1
+the same day; claude.ai sync picked up 0.2.0 within ten minutes of the
+release.
+Status (2026-12-14): added the `reviewers` plugin (0.1.0) from issue #16:
+three perspective rubrics with one read-only agent each, a `verify` agent,
+and the `/reviewers:review` orchestrator skill. See "reviewers plugin"
+below. Uncommitted on `dev`.
 
 @.claude/memory/INDEX.md
 
@@ -239,10 +247,17 @@ ats-plugin-marketplace/
 │   │   ├── .claude-plugin/plugin.json
 │   │   ├── .mcp.json                    # maestro: http, prod Maestro Utility /maestro-util/mcp, OAuth via /mcp
 │   │   └── skills/maestro-setup/SKILL.md # /mcp walkthrough, duplicate-server check, troubleshooting
-│   └── huit-servicenow-dev/
+│   ├── huit-servicenow-dev/
+│   │   ├── .claude-plugin/plugin.json
+│   │   ├── .mcp.json                    # service-now: http, dev snow-mcp /mcp (VPN-only), OAuth via /mcp
+│   │   └── skills/servicenow-setup/SKILL.md # VPN check, duplicate check (service-now, snow), /mcp, troubleshooting
+│   └── reviewers/
 │       ├── .claude-plugin/plugin.json
-│       ├── .mcp.json                    # service-now: http, dev snow-mcp /mcp (VPN-only), OAuth via /mcp
-│       └── skills/servicenow-setup/SKILL.md # VPN check, duplicate check (service-now, snow), /mcp, troubleshooting
+│       ├── references/findings-format.md       # finding schema, severities, merge rules, three renderings
+│       ├── references/perspectives/{correctness,security,tests}.md  # one rubric per perspective
+│       ├── agents/{correctness,security,tests}.md  # thin read-only agents; each reads its rubric + the format
+│       ├── agents/verify.md             # adversarial check of one finding; verdict confirmed/plausible/rejected
+│       └── skills/review/SKILL.md       # /reviewers:review: resolve diff, fan out, merge, verify, render
 ├── README.md                 # user-facing: install, updates, one section per plugin
 ├── CLAUDE.md                 # this file
 └── .claude/memory/INDEX.md   # committed project memory (portable across machines)
@@ -798,14 +813,119 @@ retired with a README pointer. Built 2026-10-13 in the `huit-maestro` shape:
       `claude mcp add`, and so a `service-now`/`snow` name is settled before
       prod ships.
 
+## reviewers plugin
+
+From issue #16 (JaZahn, 2026-12-14): code review from several perspectives,
+built so the same rubrics can run in a session, from a git hook, and on a
+pull request without three copies. The design conversation that preceded
+it is summarized in the issue. Built 2026-12-14.
+
+- **The perspective is the unit, and it is a file.** Each perspective is
+  one rubric in `references/perspectives/<name>.md` (what to look for, a
+  severity guide, an explicit "not a finding" list, how to work) plus one
+  thin agent in `agents/<name>.md` whose body says little more than "read
+  your rubric and the findings format, review the diff you are given,
+  answer in the format". The same single-source pattern as `quiz`'s
+  `quiz-format.md`. Adding a perspective is two files and no skill change.
+- **One schema for every consumer.** `references/findings-format.md`
+  defines the finding (perspective, severity, file, line, summary,
+  scenario, fix, evidence), the three severities (`blocking`,
+  `should-fix`, `question`), the merge rules, and three renderings
+  (terminal, `--json`, `--post` as one GitHub review with `event:
+  COMMENT`, never a verdict). Agents end with one fenced JSON block; the
+  skill parses, merges, and renders. The desktop app's typed-findings
+  tool is host-driven and not callable from a plugin skill, so the plugin
+  carries its own schema.
+- **Verify pass.** `agents/verify.md` is handed one finding and tries to
+  knock it down: `confirmed` keeps it, `plausible` lowers it to
+  `question`, `rejected` drops it silently. Mirrors the official
+  `code-review` plugin's validate step. `--no-verify` skips it; above 12
+  findings only `blocking` and `should-fix` are verified.
+- **Agents are `tools: Read, Grep, Glob, Bash` and `model: inherit`.**
+  Bash is needed so an agent can run the diff command itself instead of
+  receiving the diff inline; the body restricts it to `git diff/show/log`
+  and `gh pr diff/view` by instruction, since the agent `tools` field
+  takes bare tool names only (no `Bash(git diff *)` patterns, per the
+  docs check on 2026-12-14). `${CLAUDE_PLUGIN_ROOT}` resolves in agent
+  bodies per the plugin reference ("skill, command, and agent content");
+  each agent also carries a `find ~/.claude/plugins` fallback in case it
+  does not, and the skill passes the expanded paths in its prompt anyway.
+- **The skill owns the diff.** One diff command per target (nothing =
+  `git diff $(git merge-base origin/<default> HEAD)`, `staged` = `git diff
+  --cached`, branch, PR number via `gh pr diff`, or the Actions event
+  file), passed verbatim to every agent so all perspectives see the same
+  bytes. The skill never pastes the rubric or its expectations into the
+  agent prompt.
+- **Relationship to `pr-assistant`** (JaZahn's personal marketplace,
+  `jazahn/my-plugin-marketplace`): that plugin owns PR *delivery* (the
+  workflow file, two auth modes, credential rotation, dedup on re-push)
+  and today calls the built-in `/code-review`. The intended next step is
+  its prompt becoming `/reviewers:review --post`, or its review skill
+  calling the perspectives. If the team is the audience, both plugins
+  belong here and the workflow template's `plugin_marketplaces` line
+  changes with them. Not done.
+- **Name:** `reviewers`, so the invocations read `/reviewers:review` and
+  `@reviewers:security`. Not `code-review`, which is the built-in skill
+  and the official plugin.
+
+### To do
+
+- [x] Run `/reviewers:review 15` (the quiz 0.2.0 PR, 960 diff lines, 14
+      files) with all three perspectives. Done 2026-12-14 headless from the
+      working tree: `claude -p --plugin-dir plugins/reviewers
+      --strict-mcp-config --permission-mode dontAsk --allowedTools
+      "Read,Grep,Glob,Agent,Bash(git diff *),Bash(gh pr diff *),Bash(gh pr
+      view *),Bash(gh repo view *),..." --max-turns 80 --max-budget-usd 15
+      "/reviewers:review 15"`. The agents launched as
+      `reviewers:correctness`, `reviewers:security`, `reviewers:tests`, then
+      `reviewers:verify` once per finding; `${CLAUDE_PLUGIN_ROOT}` expanded
+      in the agent bodies (each Read its rubric at the real path); every
+      agent returned a parsable block; the merged terminal report came out
+      in the format file's shape (0 blocking, 2 should-fix, 3 question, all
+      verified). Two of the findings are real follow-ups for `quiz`: the
+      `git check-ignore` guard in `quiz-format.md` resolves against the cwd
+      while the file is created at the repo root (duplicate exclude lines
+      from a subdirectory; fix is `git -C "$root"`), and nothing forbids
+      recording a credential value in a missed-list entry. **Cost:** $9.87
+      with verify on. A first attempt with `--max-budget-usd 4` died in 41
+      seconds: without `--strict-mcp-config` the top-level context was 87k
+      tokens (every MCP server's tool list from JaZahn's session) and each
+      subagent inherited a 38k base, so the budget went to cache writes.
+      For a hook or CI, always pass `--strict-mcp-config`; `--bare` would
+      be cleaner but breaks the login (see below). Not yet installed from
+      the marketplace on any machine: the registration here is pinned to
+      the `dev` ref, so that needs the commit pushed first.
+- [ ] Headless path: `claude -p --plugin-dir plugins/reviewers --agent
+      reviewers:security --json-schema ... --max-turns N --max-budget-usd X`
+      on a staged diff, as the basis of a pre-push hook script and an
+      `install-hook` skill (mirrors `pr-assistant:install`). Gate only on
+      `blocking`; the hook exits 0 with a one-line note when the person has
+      no Claude login. **Do not pass `--bare`:** on Claude Code 2.1.267 it
+      answers "Not logged in · Please run /login" even though `claude auth
+      status` shows a claude.ai login; it expects an API key in the
+      environment. The same command without `--bare` works (seen
+      2026-12-14), at the cost of loading the person's hooks and plugins.
+- [ ] Repo-local perspectives: let the skill also launch a generic
+      reviewer for each `.claude/review-perspectives/*.md` in the repo
+      under review. Biggest reuse win (Apigee gotchas, Django conventions)
+      and the reason the rubric is a file.
+- [ ] Point `pr-assistant`'s workflow prompt at `/reviewers:review --post`
+      and decide which marketplace both live in.
+- [ ] A small eval corpus: a few diffs with planted bugs, run when a
+      rubric changes, so a wording edit does not quietly lose a finding.
+- [ ] Per-perspective `model`: `tests` could run on sonnet; decide after
+      a few real runs.
+
 ## Conventions
 
 - Validate before every commit. Each `claude plugin validate <dir>` call checks
   one thing: the marketplace manifest for `.`, a plugin manifest for a plugin
-  dir, and skill frontmatter for a `skills` dir. So run all thirteen:
+  dir, and skill frontmatter for a `skills` dir. So run all fifteen:
   `claude plugin validate .`, then `... plugins/<name>` and
   `... plugins/<name>/skills` for each of `huit-github`, `huit-aws`, `quiz`,
-  `huit-apigee`, `huit-maestro`, `huit-servicenow-dev`.
+  `huit-apigee`, `huit-maestro`, `huit-servicenow-dev`, `reviewers`.
+  Note the `skills` check does not read `agents/`; a bad agent frontmatter
+  shows up only when the plugin is loaded.
 - Test locally with `/plugin marketplace add ~/workshop/ats-plugin-marketplace` then
   `/plugin install <name>@ats-plugin-marketplace` (or the same via `claude plugin ...`
   on the CLI). Installs copy to `~/.claude/plugins/cache/ats-plugin-marketplace/<name>/<version>/`;
