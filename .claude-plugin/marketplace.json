@@ -70,6 +70,17 @@
         "mcp",
         "huit"
       ]
+    },
+    {
+      "name": "reviewers",
+      "source": "./plugins/reviewers",
+      "description": "Code review from several perspectives at once. One rubric file plus one read-only agent per perspective (correctness, security, tests); /reviewers:review diffs once, runs the perspectives in parallel, verifies each finding, merges them by severity, and reports to the terminal, as JSON, or as one GitHub review. Same rubrics are meant to run later from a git hook or a PR workflow.",
+      "category": "development",
+      "tags": [
+        "code-review",
+        "agents",
+        "security"
+      ]
     }
   ]
 }

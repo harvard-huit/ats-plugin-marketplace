@@ -17,6 +17,18 @@ plugin stays at its last synced version. `huit-github` hit this on
 2026-09-30; its wrapper scripts moved to `scripts/` in 0.3.3 (commit
 2af6115 on `dev`), which needs a v1.0.4 release to reach synced users.
 
+Confirmed again 2026-11-19, with the latency: release v1.1.1 was cut at
+12:26 EST and the synced `quiz` directory on JaZahn's Mac was rewritten
+with 0.2.0 at 12:35, so the server re-fetched the GitHub marketplace within
+minutes and the running Claude Code picked it up on its next sync. Two
+tells for "which copy did this session load": synced files all carry a
+1980-01-01 mtime (extracted from a zip), and
+`~/.claude/plugins/synced/<bucket>/manifest.json` lists `staleDirs`; a
+`<name>~g2` directory is the other generation of the same plugin and the
+manifest says which one is current. Skills are read at session start, so a
+session that was open during the sync keeps the old version until
+`/reload-plugins` or a new session.
+
 **Why:** the rename commit and the bin/ fix both looked "done" on `main`
 or `dev` yet did nothing for people who get plugins through claude.ai.
 
