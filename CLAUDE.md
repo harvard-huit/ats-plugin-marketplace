@@ -87,7 +87,12 @@ release.
 Status (2026-12-14): added the `reviewers` plugin (0.1.0) from issue #16:
 three perspective rubrics with one read-only agent each, a `verify` agent,
 and the `/reviewers:review` orchestrator skill. See "reviewers plugin"
-below. Uncommitted on `dev`.
+below. Committed as 5033b51, merged to `main` via PR #17 and released as
+v1.2.0 the same day.
+Status (2026-12-15): compared `reviewers` with another HUIT team's
+`hapi-pr-prereview`; comparison in `docs/reviewers-vs-hapi-pr-prereview.md`,
+checklist in issue #21, larger items #18, #19, #20. See "Relationship to
+`hapi-pr-prereview`" under the reviewers plugin.
 
 @.claude/memory/INDEX.md
 
@@ -258,6 +263,8 @@ ats-plugin-marketplace/
 │       ├── agents/{correctness,security,tests}.md  # thin read-only agents; each reads its rubric + the format
 │       ├── agents/verify.md             # adversarial check of one finding; verdict confirmed/plausible/rejected
 │       └── skills/review/SKILL.md       # /reviewers:review: resolve diff, fan out, merge, verify, render
+├── docs/
+│   └── reviewers-vs-hapi-pr-prereview.md  # living comparison with the other HUIT review effort; update when either side changes
 ├── README.md                 # user-facing: install, updates, one section per plugin
 ├── CLAUDE.md                 # this file
 └── .claude/memory/INDEX.md   # committed project memory (portable across machines)
@@ -867,6 +874,18 @@ it is summarized in the issue. Built 2026-12-14.
 - **Name:** `reviewers`, so the invocations read `/reviewers:review` and
   `@reviewers:security`. Not `code-review`, which is the built-in skill
   and the official plugin.
+- **Relationship to `hapi-pr-prereview`** (github.com
+  `harvard-huit/hapi-pr-prereview`, private, another HUIT team): the
+  same idea built a month earlier as two symlinked skills with local
+  scanners (Trivy, Semgrep, ShellCheck, Wiz CLI), an org-wide contract
+  reviewer, three-lens gated verification, and a release check on the
+  built image. Compared 2026-12-15; the comparison and what we are
+  adopting live in `docs/reviewers-vs-hapi-pr-prereview.md` (update it
+  when either side changes) and issue #21 (checklist; larger items #18
+  scanners, #19 contract, #20 verify lenses). Keep that doc and those
+  issues free of account IDs, hostnames, and names from the private
+  repo. See `.claude/memory/hapi-pr-prereview-sibling-effort.md` for
+  when to check back with them.
 
 ### To do
 

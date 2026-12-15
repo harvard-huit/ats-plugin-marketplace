@@ -366,6 +366,12 @@ directly, as `@reviewers:security`, with a diff command or a PR number.
 
 Requirements: `git`; `gh` logged in for PR targets and `--post`.
 
+Another HUIT team maintains a similar pre-PR review skill set
+(`harvard-huit/hapi-pr-prereview`, private). What the two do differently
+and what this plugin is adopting from it is kept in
+[docs/reviewers-vs-hapi-pr-prereview.md](docs/reviewers-vs-hapi-pr-prereview.md),
+tracked in issue #21.
+
 ## Layout
 
 ```
