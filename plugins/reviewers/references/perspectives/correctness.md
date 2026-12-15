@@ -58,3 +58,28 @@ this line wrong. When a hunk calls something defined elsewhere, read that
 definition (one `Read` or `Grep`, not a tour of the repo). Prefer the diff
 plus one level of context over a wide search. Stop when you have covered
 every hunk; do not keep looking for something to say.
+
+## When the target is a set of files
+
+There is no change to anchor on, so anchor on behavior. For each file,
+work out what it is for and what calls it, then ask the same question as
+for a hunk: what input or state makes this wrong? Everything in the "look
+for" list applies to the code as it stands; item 5 becomes two places in
+the target's paths that disagree about a signature, a config key, a file
+format, or an exit code.
+
+- Read every file in the paths once, entry points first. Follow a call
+  out of the paths only to settle a specific doubt.
+- Spend the effort where being wrong costs most: code that deletes,
+  deploys, writes, or talks to another system, and error paths. A helper
+  that only formats output gets a quick read.
+- Age is not a defense and not an offense. Code that has run for years is
+  still reported when you can state the input that breaks it; "this looks
+  fragile" with no input is still not a finding.
+- `Known` findings from the scanners are leads: a flagged line is worth a
+  second look at what surrounds it, and is not reported again.
+
+With `Focus: cross-cutting`, look only for disagreements between parts:
+a script that writes a file another reads in a different shape, a default
+that differs between two copies of the same logic, an exit code one side
+sets and the other never checks, an ordering assumption across modules.

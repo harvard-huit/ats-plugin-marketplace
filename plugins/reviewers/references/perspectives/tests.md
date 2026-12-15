@@ -55,3 +55,23 @@ candidates; check each against the "not a finding" list before reporting.
 Reading the test file the diff touches is expected; reading the whole
 suite is not. Use `Grep` on the behavior's function name to find an
 existing test that already covers it before claiming there is none.
+
+## When the target is a set of files
+
+No behavior changed, so the question becomes: which behavior in these
+paths would break without anyone finding out? This perspective usually
+gets the whole scope in one target, not a part of it, because matching
+code to tests needs both sides.
+
+- Decide first whether there is a suite (item 6). With none, the answer
+  is one `question` for the whole scope and nothing else.
+- With a suite, do not read every file. List the entry points and the
+  risky behaviors in the paths (code that deletes, deploys, writes,
+  parses input, or handles errors), then `Grep` the suite for each. An
+  unmatched risky behavior is a finding; name the missing test. Unmatched
+  trivial code is not.
+- Items 2 to 4 apply to the suite as it stands: tests that cannot fail,
+  tests skipped with no reason, tests that need one machine's
+  environment. Sample the test files that cover the riskiest code first.
+- Do not report a coverage percentage or a list of untested files.
+  `Cap` matters most here: the few gaps that would hurt, not all of them.

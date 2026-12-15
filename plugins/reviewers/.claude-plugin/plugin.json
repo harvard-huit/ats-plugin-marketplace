@@ -1,12 +1,12 @@
 {
   "name": "reviewers",
   "displayName": "Reviewers",
-  "version": "0.1.0",
-  "description": "Code review from several perspectives at once. Each perspective is one rubric file plus one read-only agent (correctness, security, tests); /reviewers:review diffs once, runs the perspectives you pick in parallel, verifies each finding, merges them on one schema, and reports to the terminal, as JSON, or as a GitHub review. Built so the same rubrics can later run from a git hook or a pull-request workflow.",
+  "version": "0.2.0",
+  "description": "Code review from several perspectives at once. Each perspective is one rubric file plus one read-only agent (correctness, security, tests, and scanners, which runs ShellCheck and Semgrep when they are installed). /reviewers:review takes a diff, a branch, or a pull request: it runs the perspectives in parallel, verifies each finding, merges them on one schema, and reports to the terminal, as JSON, or as a GitHub review. /reviewers:audit takes a whole repo or a directory as it stands: it scans first, splits the scope into parts, and reports the same way. Built so the same rubrics can later run from a git hook or a pull-request workflow.",
   "author": {
     "name": "AAIS, Harvard University IT"
   },
   "repository": "https://github.com/harvard-huit/ats-plugin-marketplace",
   "license": "MIT",
-  "keywords": ["code-review", "review", "security", "correctness", "tests", "agents"]
+  "keywords": ["code-review", "review", "audit", "security", "correctness", "tests", "scanners", "shellcheck", "semgrep", "agents"]
 }

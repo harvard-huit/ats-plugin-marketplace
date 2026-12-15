@@ -17,8 +17,9 @@ Utility MCP server over OAuth (see "huit-maestro plugin" below), and
 `huit-servicenow-dev`, the dev tier of HUIT's hosted ServiceNow MCP server,
 temporary until prod lands in the org marketplace (see "huit-servicenow-dev
 plugin" below), and `reviewers`, code review from several perspectives at
-once, each a rubric file plus a read-only agent (see "reviewers plugin"
-below). Onboarding is two slash commands per plugin.
+once, each a rubric file plus a read-only agent, over a diff
+(`/reviewers:review`) or a whole repo (`/reviewers:audit`) (see
+"reviewers plugin" below). Onboarding is two slash commands per plugin.
 
 Status (2026-09-19): restructured to `plugins/<name>/`, both plugins validate
 and install locally. The GHES path is verified end to end. Nothing is committed
@@ -93,6 +94,12 @@ Status (2026-12-15): compared `reviewers` with another HUIT team's
 `hapi-pr-prereview`; comparison in `docs/reviewers-vs-hapi-pr-prereview.md`,
 checklist in issue #21, larger items #18, #19, #20. See "Relationship to
 `hapi-pr-prereview`" under the reviewers plugin.
+Status (2026-12-15, later): `reviewers` 0.2.0 from issues #18 and #22:
+agents take a target (a diff or a set of files), a `scanners` perspective
+over `scripts/scan.sh` (ShellCheck, Semgrep), and a second skill,
+`/reviewers:audit`, for code as it stands. Both skills run headless from
+the working tree. Uncommitted, not released. See "Targets, scanners, and
+audit (0.2.0)" under the reviewers plugin.
 
 @.claude/memory/INDEX.md
 
@@ -259,10 +266,14 @@ ats-plugin-marketplace/
 │   └── reviewers/
 │       ├── .claude-plugin/plugin.json
 │       ├── references/findings-format.md       # finding schema, severities, merge rules, three renderings
-│       ├── references/perspectives/{correctness,security,tests}.md  # one rubric per perspective
-│       ├── agents/{correctness,security,tests}.md  # thin read-only agents; each reads its rubric + the format
+│       ├── references/target.md                # what an agent is handed: `diff` or `files`, one labelled block
+│       ├── references/perspectives/{correctness,security,tests,scanners}.md  # one rubric per perspective
+│       ├── agents/{correctness,security,tests,scanners}.md  # thin read-only agents; each reads its rubric, the format, the target
 │       ├── agents/verify.md             # adversarial check of one finding; verdict confirmed/plausible/rejected
-│       └── skills/review/SKILL.md       # /reviewers:review: resolve diff, fan out, merge, verify, render
+│       ├── scripts/scan.sh              # ShellCheck + Semgrep; `diff` (introduced hits only) or `files`; JSON out
+│       ├── scripts/scope.sh             # text files in a scope with line counts (audit planning; scan.sh files mode)
+│       ├── skills/review/SKILL.md       # /reviewers:review: build the diff target, fan out, merge, verify, render
+│       └── skills/audit/SKILL.md        # /reviewers:audit: scope, scan first, parts, fan out, merge, verify, render
 ├── docs/
 │   └── reviewers-vs-hapi-pr-prereview.md  # living comparison with the other HUIT review effort; update when either side changes
 ├── README.md                 # user-facing: install, updates, one section per plugin
@@ -887,8 +898,89 @@ it is summarized in the issue. Built 2026-12-14.
   repo. See `.claude/memory/hapi-pr-prereview-sibling-effort.md` for
   when to check back with them.
 
+### Targets, scanners, and audit (0.2.0)
+
+From issues #18 and #22 (JaZahn, 2026-12-15): "agents should be handed a
+target", scanners in the same change, and "audit should do a scan first".
+
+- **A target is a labelled block, defined once** in
+  `references/target.md`: `Target: diff` (`Command`, `Base`, `Head`,
+  `Intent`) or `Target: files` (`Root`, `Paths`, `Ignore`, `Focus`,
+  `Known`, `Cap`). The skills build one and pass it verbatim; agents read
+  the kind first because it changes scope (pre-existing problems are out
+  for a diff and in for a file set). Each rubric has a "When the target is
+  a set of files" section rather than a forked copy. `Base` is always the
+  merge base; `Head` may be `INDEX` or `WORKTREE`.
+- **The scanning is a script, not agent instructions.** Issue #18 planned
+  an agent that ran `git archive`, the scanners, and `jq` by instruction.
+  Built instead as `scripts/scan.sh`, so the flags, the export, the
+  introduced-hit rule, and the stripping of matched text are identical on
+  every run and testable without a model. The `scanners` agent runs the
+  script once and only decides which hits have a scenario. Needs `jq`.
+- **Introduced-hit rule (diff mode).** Only changed files are exported,
+  each side into a temp dir with `git show` (base content under the
+  head's file name, so a rename introduces nothing). A hit is introduced
+  when its line is one the diff added, or when its key (scanner, rule,
+  file, line text without whitespace) occurs more often among the
+  non-added head hits than on the base. Consequence, accepted: a modified
+  line that already had the hit is reported again, because the author
+  touched it. The line text is used for the key inside temp files only
+  and never printed.
+- **Scanner facts verified 2026-12-15** (ShellCheck 0.12.0, Semgrep
+  1.189.0, both from Homebrew on JaZahn's Mac): `shellcheck -f json1`
+  prints `{"comments":[...]}` and accepts `--norc` and `--`; `semgrep
+  scan --json --quiet --metrics=off --disable-version-check --config
+  <pack> -- <files>` works with explicit file lists, and `r/bash` with
+  `--scan-unknown-extensions` catches extensionless scripts. A whole-repo
+  scan of this marketplace (63 files) takes about 7 seconds. The script
+  ignores a `.shellcheckrc` in the code under review on purpose.
+- **`scanners` is on by default in both skills**, but the skill checks
+  `command -v shellcheck semgrep` first and does not launch the agent
+  when neither exists: an agent costs a dollar or two to learn nothing is
+  installed. Trivy and Wiz CLI are not included (open in #18: a Wiz login
+  is not something this marketplace asks of people).
+- **Audit shape.** `scope.sh` lists the text files; `scanners` runs
+  alone first and its findings ride into later targets as `Known`; the
+  scope is split into parts of about 1,500 lines or 25 files along the
+  directory tree; `correctness` and `security` run per part, `tests` once
+  over the whole scope (it matches code to the suite, so it needs both
+  sides), and with more than one part a `Focus: cross-cutting` agent for
+  each of correctness and security. More than six agents means one
+  question before launching (`--yes` skips it; non-interactive without
+  `--yes` prints the plan and stops). Only `blocking` and `should-fix`
+  are verified. No `--post`.
+- **Observed cost (2026-12-15, headless, `--strict-mcp-config`).**
+  `/reviewers:review staged scanners` on a one-file diff with a planted
+  `rm -rf $dir/*`: one `blocking` finding tagged `SC2086`, the older
+  SC2086 in the same file left out, $2.01 (one agent plus one verifier).
+  `/reviewers:audit plugins/huit-github` (7 files, 371 lines, one part):
+  scanners clean, 7 `should-fix` and 1 `question` from the model
+  perspectives, $7.58 against an $8 cap, which ran out after three of
+  the seven verifications. Plan on $1.50 to $2 per agent including
+  verifiers; an audit's price is set by its findings as much as its size.
+- **Headless allowlist for these skills** adds, to the list in the first
+  to-do below, `Bash(git rev-parse *)`, `Bash(git merge-base *)`,
+  `Bash(command -v *)`, `Bash(<abs>/scripts/scan.sh *)`, and
+  `Bash(<abs>/scripts/scope.sh *)`.
+- **The huit-github audit findings are real and unfixed**: the
+  `HUIT_GHES_HOST` override steers both the token lookup and the host it
+  is sent to; the setup skill's checksum check passes when `shasum`
+  prints nothing; the offered allowlist includes `gh auth status`, which
+  covers `--show-token`; fine-grained PATs (`github_pat_`) are not
+  detected. Three were confirmed by the verifier, the rest unverified.
+  Not yet filed as an issue.
+
 ### To do
 
+- [ ] Commit 0.2.0, PR `dev` to `main`, release; then close #18 and #22.
+- [ ] File or fix the `huit-github` findings from the first audit run
+      (listed above).
+- [ ] Run `/reviewers:audit` on a scope with more than one part
+      (`plugins/huit-apigee` is about the right size) to exercise the
+      plan question, the `Known` hand-off with real scanner findings, and
+      the cross-cutting pass. Not done: the first run was a single part.
+- [ ] `scan.sh` on Linux (GNU `xargs`, `awk`, `mktemp`), and on a PR
+      target whose head commit has to be fetched first.
 - [x] Run `/reviewers:review 15` (the quiz 0.2.0 PR, 960 diff lines, 14
       files) with all three perspectives. Done 2026-12-14 headless from the
       working tree: `claude -p --plugin-dir plugins/reviewers
@@ -937,6 +1029,10 @@ it is summarized in the issue. Built 2026-12-14.
 
 ## Conventions
 
+- Lint scripts before every commit: `shellcheck --norc -S info
+  plugins/*/scripts/*.sh`. The two `reviewers` scripts are clean; the
+  older plugins have eight known hits (six SC2034, one each of SC2207
+  and SC2337) that an audit run should judge, not a blanket fix.
 - Validate before every commit. Each `claude plugin validate <dir>` call checks
   one thing: the marketplace manifest for `.`, a plugin manifest for a plugin
   dir, and skill frontmatter for a `skills` dir. So run all fifteen:

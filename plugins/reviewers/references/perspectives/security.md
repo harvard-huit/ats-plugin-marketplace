@@ -66,3 +66,32 @@ in the diff; a removed check is the easiest thing to miss. One `Read` or
 
 Never include the value of a suspected secret in a finding. Describe it
 by location and kind ("a bearer token on line 12").
+
+## When the target is a set of files
+
+"Introduces or removes" has no meaning here: report what is exposed as
+the code stands. The "look for" list applies unchanged, with removed
+checks read as missing ones (an endpoint, a script, or a workflow that
+needs a check and has none).
+
+- Start from every place the code in the paths reads from outside the
+  process and follow each value to its sinks, then every place it writes
+  out. Read every file in the paths; this is the one case where an audit
+  of the given scope is the job.
+- Secrets: look at tracked config, examples, fixtures, test data, and
+  scripts in the paths. Check the repo's `CLAUDE.md` and README before
+  calling a hostname or identifier a secret. Git history is out of scope
+  unless the caller asks.
+- `Known` findings from the scanners are leads and are not reported
+  again. A scanner hit that is one instance of a pattern (the same
+  injection shape in sibling files the scanner could not parse) is worth
+  following.
+- "Hardening the diff did not touch" does not apply, but the bar does: a
+  path from an attacker-controlled input, or it is not a finding. General
+  hardening advice with no such path is still out.
+
+With `Focus: cross-cutting`, look only for what spans parts: where
+credentials enter and every place they travel, a trust decision made in
+one module and assumed in another, a permission or allowlist defined in
+one file and widened in a sibling, automation that feeds untrusted content
+from one step into a privileged later step.

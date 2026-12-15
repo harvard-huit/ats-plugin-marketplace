@@ -18,7 +18,7 @@ plugin has moved, install it from here.
 | `huit-apigee` | Pull, push, and inspect Apigee X proxy bundles on the HUIT gateway without clobbering edits or the wrong org | `/huit-apigee:pull`, `/huit-apigee:push`, `/huit-apigee:status` |
 | `huit-maestro` | Ask Claude about the Maestro scheduler (job status, why a job is waiting or failed, run history, PagerDuty linkage) with a HarvardKey login and no token | `/huit-maestro:maestro-setup`, then `/mcp` |
 | `huit-servicenow-dev` | Ask Claude about ServiceNow records (incidents, changes, requests, CMDB, people, knowledge) as yourself, read-only, **dev tier** against `harvardtest`; VPN required, no token | `/huit-servicenow-dev:servicenow-setup`, then `/mcp` |
-| `reviewers` | Code review from several perspectives at once (correctness, security, tests), each finding verified before it is reported; terminal, JSON, or one GitHub review | `/reviewers:review [PR or branch] [perspectives]` |
+| `reviewers` | Code review from several perspectives at once (correctness, security, tests, and ShellCheck and Semgrep when installed), each finding verified before it is reported; a diff, branch, or PR with `review`, a whole repo or directory with `audit` | `/reviewers:review [PR or branch] [perspectives]`, `/reviewers:audit [paths]` |
 
 ## Install
 
@@ -342,13 +342,46 @@ severity. Nothing is changed, posted, or run unless you ask.
 /reviewers:review staged security      only the staged changes, only the security perspective
 /reviewers:review 15 --post            one GitHub review on PR 15, inline comments, never a verdict
 /reviewers:review --json               the merged findings as JSON, for scripts
+/reviewers:review staged scanners      only what ShellCheck and Semgrep say the staged changes introduce
+
+/reviewers:audit                       the whole repo as it stands: scan, then every perspective
+/reviewers:audit plugins/huit-apigee   one directory
+/reviewers:audit --scan-only           the scanners and nothing else (cheap)
+/reviewers:audit src security --ignore 'src/generated/*'
 ```
 
 | Perspective | Asks |
 |---|---|
-| `correctness` | Does the changed code do what it claims for every input it will see? Wrong results, unhandled cases, bad error paths, ordering, contract drift. |
-| `security` | Does it let someone do or see what they should not? Secrets in the diff, untrusted input reaching a shell or query, checks removed or widened, trust mistakes in automation. |
-| `tests` | What in the diff proves the changed behavior works? Changed behavior with no test, tests that cannot fail, tests weakened to pass. |
+| `correctness` | Does the code do what it claims for every input it will see? Wrong results, unhandled cases, bad error paths, ordering, contract drift. |
+| `security` | Does it let someone do or see what they should not? Secrets, untrusted input reaching a shell or query, checks removed, widened, or missing, trust mistakes in automation. |
+| `tests` | What proves the behavior works? Changed or risky behavior with no test, tests that cannot fail, tests weakened to pass. |
+| `scanners` | What do the static scanners say, and which hits matter? Runs ShellCheck and Semgrep when they are installed; on a diff, reports only what the change introduces. |
+
+**`review` is for a change, `audit` is for code as it stands.** `review`
+hands every perspective the same diff. `audit` has no diff, and a
+repository does not fit in one agent's attention, so it works
+differently: it runs the scanners first and gives their findings to the
+other perspectives as leads; it splits the scope into parts of about
+1,500 lines and runs correctness and security on each part; it runs the
+tests perspective once across the scope and, when there is more than one
+part, a cross-cutting pass for what no single part shows (a contract two
+modules disagree on, a credential path that spans files). It tells you
+how many agents that is and asks before a run of more than six. Only
+`blocking` and `should-fix` findings are verified in an audit. Expect
+roughly one to two dollars per agent with verification on: a first run on
+a 370-line plugin (four agents plus verifiers) cost about $7.50.
+
+**Scanners are optional.** With neither installed, both skills say so in
+one line and the other perspectives run unchanged. To get them:
+`brew install shellcheck semgrep` (or your package manager's equivalent;
+`jq` is also needed). ShellCheck runs on every shell script, including
+extensionless ones found by their `#!` line. Semgrep runs the
+`p/security-audit` and `p/owasp-top-ten` rule packs on every text file
+and `r/bash` on the shell scripts; it downloads those packs from the
+Semgrep registry, with metrics off, and no code leaves your machine. Set
+`REVIEWERS_SEMGREP_CONFIG` to a space-separated list to use other packs.
+The source text of a flagged line and the message of a secret-detection
+rule are stripped before any agent sees the output.
 
 Every finding names the concrete input or state that produces the wrong
 outcome; a worry with no scenario is not reported. Each finding is then
@@ -362,9 +395,11 @@ The rubrics are plain Markdown files in the plugin
 (`references/perspectives/`), so a perspective can be tightened without
 touching the skill, and the same files are meant to drive a git pre-push
 hook and a pull-request workflow later. You can also ask one perspective
-directly, as `@reviewers:security`, with a diff command or a PR number.
+directly, as `@reviewers:security`, with a diff command, a PR number, or
+a directory or list of files.
 
-Requirements: `git`; `gh` logged in for PR targets and `--post`.
+Requirements: `git`; `gh` logged in for PR targets and `--post`; for the
+`scanners` perspective, `jq` and at least one of `shellcheck`, `semgrep`.
 
 Another HUIT team maintains a similar pre-PR review skill set
 (`harvard-huit/hapi-pr-prereview`, private). What the two do differently
@@ -416,10 +451,14 @@ plugins/huit-servicenow-dev/
 plugins/reviewers/
   .claude-plugin/plugin.json             manifest
   references/findings-format.md          the finding schema, severities, merge rules, renderings (shared)
-  references/perspectives/*.md           one rubric per perspective: correctness, security, tests
-  agents/correctness.md, security.md, tests.md   one read-only agent per rubric
+  references/target.md                   what an agent is handed: a diff, or a set of files (shared)
+  references/perspectives/*.md           one rubric per perspective: correctness, security, tests, scanners
+  agents/correctness.md, security.md, tests.md, scanners.md   one read-only agent per rubric
   agents/verify.md                       tries to knock down each finding before it is reported
-  skills/review/SKILL.md                 diff once, fan out, merge, verify, render
+  scripts/scan.sh                        ShellCheck and Semgrep over a diff (introduced hits only) or a set of files
+  scripts/scope.sh                       the text files in a scope with line counts, for planning an audit
+  skills/review/SKILL.md                 a change: build the diff target, fan out, merge, verify, render
+  skills/audit/SKILL.md                  code as it stands: scan first, split into parts, fan out, merge, verify, render
 ```
 
 Validate before committing:
